@@ -49,7 +49,7 @@
 3. Sélectionnez la branche **`main`** et le dossier **`/ (root)`**, puis cliquez sur **Save**.
 4. Votre terminal sera accessible en permanence à l'adresse :
    ```text
-   https://<votre-pseudo>.github.io/<nom-du-depot>/
+   https://defaultrl.github.io/alphacopyterminal/
    ```
 
 ---
