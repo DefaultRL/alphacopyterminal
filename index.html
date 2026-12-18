@@ -212,6 +212,40 @@
             50% { opacity: 0.35; }
         }
 
+        @keyframes spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        .sync-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: rgba(6, 182, 212, 0.12);
+            border: 1px solid rgba(6, 182, 212, 0.45);
+            color: #22d3ee;
+            padding: 6px 12px;
+            border-radius: var(--radius-sm);
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: background 0.15s ease, opacity 0.15s ease;
+        }
+        .sync-btn:hover { background: rgba(6, 182, 212, 0.22); }
+        .sync-btn.syncing .sync-icon { display: inline-block; animation: spin 0.7s linear infinite; }
+        .sync-btn:disabled { opacity: 0.65; cursor: wait; }
+
+        .sync-countdown {
+            font-size: 11px;
+            color: var(--text-muted);
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            padding: 5px 9px;
+            border-radius: 999px;
+            white-space: nowrap;
+        }
+
         .alert-trigger {
             display: inline-flex;
             align-items: center;
@@ -941,6 +975,21 @@
         }
         .toast.show { display: block; }
 
+        .data-source-note {
+            font-size: 10px;
+            color: var(--text-dim);
+            margin-top: 8px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+            letter-spacing: 0.01em;
+        }
+        .data-source-note strong {
+            color: var(--text-muted);
+            font-weight: 600;
+        }
+
         @media (max-width: 1180px) {
             .traders-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
             .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -981,6 +1030,11 @@
                         <span id="feedStatusText">FALLBACK</span>
                     </span>
                     <span class="mono text-muted" style="font-size:11px;" id="latencyLabel">-- ms</span>
+                    <span class="sync-countdown mono" id="syncCountdown" title="Rafraîchissement automatique toutes les 60 secondes">Auto : 60s</span>
+                    <button class="sync-btn" id="manualSyncBtn" title="Synchroniser les données maintenant">
+                        <span class="sync-icon">↻</span>
+                        <span>Synchro</span>
+                    </button>
                     <button class="alert-trigger" id="openAlertsBtn">
                         <span>🔔 Alertes Whales</span>
                         <span class="alert-badge" id="alertBadge">0</span>
@@ -993,6 +1047,7 @@
                     <button class="nav-btn active" data-tab="overview">Vue Globale</button>
                     <button class="nav-btn" data-tab="traders">Top Traders (Copy)</button>
                     <button class="nav-btn" data-tab="live">Positions Live</button>
+                    <button class="nav-btn" data-tab="portfolio">Portefeuille</button>
                     <button class="nav-btn" data-tab="backtest">Backtest &amp; Historique</button>
                 </nav>
 
@@ -1136,6 +1191,7 @@
                         <div class="chart-container">
                             <canvas id="consensusChart"></canvas>
                         </div>
+                        <div class="data-source-note">Sources : <strong>Prix Live</strong> Hyperliquid Mainnet (REST/WS) • <strong>Consensus TOP 50</strong> Agrégation pondérée CEX/DEX (simulé hors API proxy).</div>
                     </div>
 
                     <div class="card">
@@ -1144,6 +1200,7 @@
                             <button class="btn btn-outline btn-sm" id="seeAllTradersBtn">Voir tous →</button>
                         </div>
                         <div class="spotlight-list" id="spotlightList"></div>
+                        <div class="data-source-note">Sources : <strong>Profils &amp; ROI</strong> Références Top 50 CEX/DEX (Binance, Bybit, Bitget, OKX, Hyperliquid DEX, GMX v2).</div>
                     </div>
                 </div>
             </section>
@@ -1231,6 +1288,7 @@
                     <span class="text-muted mono" style="font-size:12px;" id="paginationInfo">Page 1 / 5</span>
                     <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;" id="paginationControls"></div>
                 </div>
+                <div class="data-source-note" style="margin-top:10px;">Sources : <strong>Classement Top 50</strong> Données de référence CEX/DEX déterministes (Binance, Bybit, Bitget, OKX, Hyperliquid DEX, GMX v2).</div>
             </section>
 
             <!-- ONGLET 3 : POSITIONS LIVE -->
@@ -1276,16 +1334,109 @@
                             <tbody id="liveTableBody"></tbody>
                         </table>
                     </div>
+                    <div class="data-source-note">Sources : <strong>Mark Price</strong> Hyperliquid Mainnet (<code>state.livePrices</code>) • <strong>Positions</strong> Flux simulé synchronisé sur le Mark Price live.</div>
                 </div>
             </section>
 
-            <!-- ONGLET 4 : BACKTEST & HISTORIQUE -->
+            <!-- ONGLET 4 : PORTEFEUILLE (SIMULÉ & PERSISTANT) -->
+            <section id="tab-portfolio" class="tab-panel">
+                <div class="kpi-grid">
+                    <div class="kpi-card">
+                        <div class="kpi-label">Équité Live</div>
+                        <div class="kpi-value mono text-gold" id="pfEquity">$25,000.00</div>
+                        <div class="kpi-sub">Capital initial : <span id="pfInitialCap">$25,000.00</span></div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-label">PnL Latent (Ouvert)</div>
+                        <div class="kpi-value mono" id="pfUnrealizedPnl">$0.00</div>
+                        <div class="kpi-sub">Recalculé sur Mark Price live</div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-label">PnL Réalisé (Clôturé)</div>
+                        <div class="kpi-value mono" id="pfRealizedPnl">$0.00</div>
+                        <div class="kpi-sub" id="pfClosedCount">0 position clôturée</div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-label">Copies Actives</div>
+                        <div class="kpi-value mono text-cyan" id="pfActiveCount">0</div>
+                        <div class="kpi-sub" id="pfMarginUsed">Marge utilisée : $0.00</div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-label">Sauvegarde Locale</div>
+                        <div class="kpi-value mono text-green" style="font-size:15px;">Persistante</div>
+                        <div class="kpi-sub"><button class="btn btn-outline btn-sm" id="resetPortfolioBtn" style="margin-top:2px; padding:2px 8px;">Réinitialiser</button></div>
+                    </div>
+                </div>
+
+                <div class="card" style="margin-bottom:16px;">
+                    <div class="section-head">
+                        <h3 class="section-title">Traders Copiés En Cours (Positions Actives)</h3>
+                        <span class="badge badge-cyan" id="pfActiveBadge">0 active</span>
+                    </div>
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Date / Heure</th>
+                                    <th>Lead Trader / Signal</th>
+                                    <th>Actif</th>
+                                    <th>Sens</th>
+                                    <th>Marge</th>
+                                    <th>Levier</th>
+                                    <th>Notionnel</th>
+                                    <th>Entrée</th>
+                                    <th>Mark Live</th>
+                                    <th>PnL Latent</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="pfActiveBody"></tbody>
+                        </table>
+                    </div>
+                    <div class="data-source-note">Sources : <strong>Sauvegarde</strong> <code>localStorage</code> navigateur (<code>alphacopy_portfolio_v1</code>) • <strong>Valorisation</strong> Mark Price Hyperliquid Mainnet live.</div>
+                </div>
+
+                <div class="card">
+                    <div class="section-head">
+                        <h3 class="section-title">Historique du Portefeuille (Trades Clôturés)</h3>
+                        <span class="badge badge-gold" id="pfHistoryBadge">0 clôturé</span>
+                    </div>
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Ouverture</th>
+                                    <th>Clôture</th>
+                                    <th>Lead Trader / Signal</th>
+                                    <th>Actif</th>
+                                    <th>Sens</th>
+                                    <th>Marge</th>
+                                    <th>Entrée</th>
+                                    <th>Sortie</th>
+                                    <th>PnL Net</th>
+                                    <th>Frais</th>
+                                </tr>
+                            </thead>
+                            <tbody id="pfHistoryBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ONGLET 5 : BACKTEST & HISTORIQUE -->
             <section id="tab-backtest" class="tab-panel">
                 <div class="card" style="margin-bottom:16px;">
                     <div class="toolbar" style="margin-bottom:0;">
                         <div class="filter-group">
                             <label class="text-muted" style="font-size:12px;">Trader :</label>
                             <select class="select" id="btTraderSelect"></select>
+                            <label class="text-muted" style="font-size:12px;">Horizon :</label>
+                            <select class="select" id="btDaysSelect">
+                                <option value="30">30 jours</option>
+                                <option value="90">90 jours</option>
+                                <option value="180">180 jours</option>
+                                <option value="365" selected>1 an (365j)</option>
+                            </select>
                             <label class="text-muted" style="font-size:12px;">Capital ($) :</label>
                             <input type="number" class="input mono" id="btCapitalInput" value="10000" min="500" step="500" style="width:110px;">
                         </div>
@@ -1333,7 +1484,8 @@
 
                 <div class="card">
                     <div class="section-head">
-                        <h3 class="section-title">Historique des Trades Clôturés</h3>
+                        <h3 class="section-title">Historique des Trades Clôturés (jusqu'à 1 an)</h3>
+                        <span class="badge badge-purple" id="btTradesCountBadge">0 trades</span>
                     </div>
                     <div class="table-wrap">
                         <table>
@@ -1352,6 +1504,7 @@
                             <tbody id="btTradesBody"></tbody>
                         </table>
                     </div>
+                    <div class="data-source-note">Sources : <strong>DEX 0x</strong> API Hyperliquid <code>userFills</code> (si disponible) • <strong>Autres profils</strong> Historique déterministe unique sur 365 jours.</div>
                 </div>
             </section>
         </main>
@@ -1538,6 +1691,26 @@
            ========================================================= */
         const HL_INFO_URL = 'https://api.hyperliquid.xyz/info';
         const HL_WS_URL = 'wss://api.hyperliquid.xyz/ws';
+        const PORTFOLIO_STORAGE_KEY = 'alphacopy_portfolio_v1';
+
+        function loadPortfolio() {
+            try {
+                const raw = localStorage.getItem(PORTFOLIO_STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (parsed && Array.isArray(parsed.active) && Array.isArray(parsed.history)) {
+                        return parsed;
+                    }
+                }
+            } catch (_) {}
+            return { initialCapital: 25000, active: [], history: [] };
+        }
+
+        function savePortfolio() {
+            try {
+                localStorage.setItem(PORTFOLIO_STORAGE_KEY, JSON.stringify(state.portfolio));
+            } catch (_) {}
+        }
 
         const state = {
             livePrices: { BTC: 44720, ETH: 2480, SOL: 142 },
@@ -1564,10 +1737,12 @@
             liveMinSize: 500000,
             alerts: [],
             activeProfileId: null,
-            copyTarget: { coin: 'BTC', lev: 3, share: 10, label: '' },
+            copyTarget: { coin: 'BTC', side: 'LONG', lev: 3, share: 10, label: '' },
+            portfolio: loadPortfolio(),
             charts: { consensus: null, backtest: null, profile: null, sparklines: {} },
             ws: null,
-            wsTimer: null
+            wsTimer: null,
+            syncSecondsLeft: 60
         };
 
         /* Génération déterministe du TOP 50 Lead Traders (CEX + DEX) */
@@ -1599,7 +1774,6 @@
                 const initials = name.replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase();
                 const color = TOP50_COLORS[i % TOP50_COLORS.length];
 
-                // Métriques déterministes et réalistes classées de manière dégressive
                 const roi30d = Number((46.5 - i * 0.62 + ((i * 7) % 5) * 0.45).toFixed(1));
                 const roi90d = Number((roi30d * (2.55 + (i % 4) * 0.14)).toFixed(1));
                 const aum = Math.round((7800000 - i * 125000 + ((i * 11) % 7) * 90000));
@@ -1611,7 +1785,6 @@
                 const sharpe = Number((3.15 - i * 0.026 + (i % 3) * 0.08).toFixed(2));
                 const profitShare = [8, 10, 12, 15][i % 4];
 
-                // Série déterministe de 14 points pour les sparklines / modale profil
                 const curve = [];
                 let val = 100;
                 const step = roi30d / 13;
@@ -1631,6 +1804,48 @@
         }
 
         const LEAD_TRADERS = buildTop50Traders();
+
+        /* Générateur déterministe de trades UNIQUE par trader (jusqu'à 1 an / 365j) */
+        function generateTraderTrades(trader, count = 24, maxDays = 365) {
+            const seed = parseInt(trader.id.replace('t', ''), 10) || 1;
+            const coins = ['BTC', 'ETH', 'SOL'];
+            const now = Date.now();
+            const trades = [];
+
+            for (let i = 0; i < count; i++) {
+                const h = (seed * 37 + i * 19 + trader.name.length * 7) % 1000;
+                const coin = coins[(seed + i * 2) % 3];
+                const side = (h + i) % 2 === 0 ? 'LONG' : 'SHORT';
+                const mark = state.livePrices[coin] || (coin === 'BTC' ? 44720 : coin === 'ETH' ? 2480 : 142);
+
+                const isWin = ((h + i * 13) % 100) < trader.winRate;
+                const movePct = (0.008 + ((h % 35) / 1000));
+                const exitPx = mark * (1 - ((seed % 7) + (i % 15)) * 0.0018);
+                const dirMult = side === 'LONG' ? 1 : -1;
+                const entryPx = exitPx / (1 + dirMult * (isWin ? movePct : -movePct));
+
+                const sizeUsd = Math.round(18000 + ((h * 41) % 180000) + (trader.aum / 220));
+                const pnl = Math.round(sizeUsd * movePct * (isWin ? 1 : -1) * (1 + (seed % 3) * 0.35));
+                const fee = Math.round(sizeUsd * 0.00055);
+                const daysAgo = Math.min(maxDays, Math.round((i / Math.max(1, count - 1)) * maxDays) + (i === 0 ? 0 : 1));
+                const closeTs = now - (daysAgo * 86400000 + (h % 23) * 3600000 + (h % 55) * 60000);
+                const d = new Date(closeTs);
+                const dateStr = d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit' }) + ' ' + d.toTimeString().slice(0, 5);
+
+                trades.push({
+                    ts: closeTs,
+                    time: dateStr,
+                    coin,
+                    side,
+                    entryPx,
+                    exitPx,
+                    sizeUsd,
+                    pnl,
+                    fee
+                });
+            }
+            return trades;
+        }
 
         const nowMs = Date.now();
         const LIVE_POSITIONS = Array.from({ length: 20 }, (_, i) => {
@@ -1750,7 +1965,7 @@
         }
 
         /* =========================================================
-           3. FLUX PRIX LIVE HYPERLIQUID MAINNET (REST + WS)
+           3. FLUX PRIX LIVE HYPERLIQUID MAINNET (REST + WS) & SYNCHRO
            ========================================================= */
         function setFeedStatus(mode, latencyMs = null) {
             state.feedMode = mode;
@@ -1821,8 +2036,40 @@
                 const lat = performance.now() - t0;
                 if (state.feedMode !== 'WS_LIVE') setFeedStatus('REST_LIVE', lat);
                 updateTickerUI();
+                return true;
             } catch (_) {
                 if (state.feedMode !== 'WS_LIVE') setFeedStatus('FALLBACK', null);
+                return false;
+            }
+        }
+
+        async function syncAllData(manual = false) {
+            const btn = document.getElementById('manualSyncBtn');
+            if (btn) {
+                btn.classList.add('syncing');
+                btn.disabled = true;
+            }
+            state.syncSecondsLeft = 60;
+            const cd = document.getElementById('syncCountdown');
+            if (cd) cd.textContent = 'Auto : 60s';
+
+            await fetchMetaAndMids();
+            document.getElementById('kpiLastUpdate').textContent = `MAJ : ${new Date().toTimeString().slice(0, 8)}`;
+
+            if (state.activeTab === 'overview') renderOverview();
+            if (state.activeTab === 'traders') renderTraders();
+            if (state.activeTab === 'live') renderLivePositions();
+            if (state.activeTab === 'portfolio') renderPortfolio();
+            if (state.activeTab === 'backtest') runBacktest();
+
+            if (btn) {
+                setTimeout(() => {
+                    btn.classList.remove('syncing');
+                    btn.disabled = false;
+                }, 400);
+            }
+            if (manual) {
+                showToast(`Données synchronisées (${new Date().toTimeString().slice(0, 8)})`);
             }
         }
 
@@ -1886,7 +2133,6 @@
             const coinBias = coin === 'BTC' ? 0 : coin === 'ETH' ? 1 : 2;
             let longW = 0, shortW = 0, longCount = 0, shortCount = 0;
 
-            // Agrégation déterministe sur l'intégralité du TOP 50 (ou du sous-ensemble filtré par plateforme)
             pool.forEach((t, idx) => {
                 const pos = LIVE_POSITIONS.find(p => p.traderId === t.id && p.coin === coin);
                 let side;
@@ -2196,7 +2442,6 @@
                     `;
                 }).join('') || '<div class="card text-muted">Aucun trader ne correspond à vos filtres.</div>';
 
-                // Dessin des sparklines Chart.js uniquement pour la page affichée
                 pageList.forEach(t => {
                     const m = getTraderPeriodMetrics(t);
                     const c = document.getElementById(`spark-${t.id}`);
@@ -2246,7 +2491,6 @@
                 }).join('');
             }
 
-            // Mise à jour de la barre de pagination
             const pInfo = document.getElementById('paginationInfo');
             const pCtrl = document.getElementById('paginationControls');
             if (pInfo && pCtrl) {
@@ -2306,7 +2550,7 @@
         }
 
         /* =========================================================
-           8. BACKTEST & HISTORIQUE (AVEC FALLBACK PROPRE userFills)
+           8. BACKTEST & HISTORIQUE (TRADES UNIQUES PAR TRADER)
            ========================================================= */
         function populateBacktestSelect() {
             const sel = document.getElementById('btTraderSelect');
@@ -2316,11 +2560,14 @@
         async function runBacktest(forcedId = null) {
             const id = forcedId || document.getElementById('btTraderSelect').value || 't1';
             const tr = getTrader(id);
+            const days = Number(document.getElementById('btDaysSelect')?.value || 365);
             const cap = Math.max(500, Number(document.getElementById('btCapitalInput').value || 10000));
-            let sourceNote = 'Historique simulé (30j)';
+            let sourceNote = `Historique simulé (${days}j)`;
             let curve = tr.curve.map(v => Number((cap * (v / 100)).toFixed(2)));
             let labels = tr.curve.map((_, i) => `J-${tr.curve.length - 1 - i}`);
             let fees = cap * 0.014;
+            let fillsRowsHtml = '';
+            let tradesShown = 0;
 
             if (tr.address && tr.address.startsWith('0x')) {
                 try {
@@ -2329,11 +2576,55 @@
                         body: JSON.stringify({ type: 'userFills', user: tr.address })
                     });
                     const fills = await res.json();
-                    if (Array.isArray(fills) && fills.length > 5) {
-                        sourceNote = `Hyperliquid userFills (${fills.length} fills)`;
-                        fees = fills.reduce((s, f) => s + (Number(f.fee) || 0), 0);
+                    if (Array.isArray(fills) && fills.length > 0) {
+                        const cutoff = Date.now() - days * 86400000;
+                        const filteredFills = fills.filter(f => (f.time || Date.now()) >= cutoff);
+                        const activeFills = filteredFills.length > 0 ? filteredFills : fills;
+                        sourceNote = `Hyperliquid userFills (${activeFills.length} fills)`;
+                        tradesShown = activeFills.length;
+                        fees = activeFills.reduce((s, f) => s + (Number(f.fee) || 0), 0);
+                        fillsRowsHtml = activeFills.slice(0, 30).map(f => {
+                            const coin = f.coin || 'BTC';
+                            const side = f.side === 'B' ? 'LONG' : 'SHORT';
+                            const px = Number(f.px) || 0;
+                            const szUsd = px * (Number(f.sz) || 0);
+                            const pnl = Number(f.closedPnl) || 0;
+                            const d = new Date(f.time || Date.now());
+                            const dt = d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit' }) + ' ' + d.toTimeString().slice(0, 5);
+                            return `
+                                <tr>
+                                    <td class="mono text-muted">${dt}</td>
+                                    <td class="mono" style="font-weight:700;">${coin}</td>
+                                    <td><span class="badge ${side === 'LONG' ? 'badge-green' : 'badge-red'}">${side}</span></td>
+                                    <td class="mono">${fmtPx(coin, px)}</td>
+                                    <td class="mono">${fmtPx(coin, px)}</td>
+                                    <td class="mono">${fmtUsd(szUsd)}</td>
+                                    <td class="mono ${pnl >= 0 ? 'text-green' : 'text-red'}" style="font-weight:700;">${pnl >= 0 ? '+' : ''}${fmtUsd(pnl)}</td>
+                                    <td class="mono text-muted">${fmtUsd(Number(f.fee) || 0)}</td>
+                                </tr>
+                            `;
+                        }).join('');
                     }
                 } catch (_) {}
+            }
+
+            if (!fillsRowsHtml) {
+                const tradeCount = days >= 365 ? 36 : days >= 180 ? 24 : days >= 90 ? 16 : 10;
+                const uniqueTrades = generateTraderTrades(tr, tradeCount, days);
+                tradesShown = uniqueTrades.length;
+                fees = uniqueTrades.reduce((s, x) => s + x.fee, 0);
+                fillsRowsHtml = uniqueTrades.map(x => `
+                    <tr>
+                        <td class="mono text-muted">${x.time}</td>
+                        <td class="mono" style="font-weight:700;">${x.coin}</td>
+                        <td><span class="badge ${x.side === 'LONG' ? 'badge-green' : 'badge-red'}">${x.side}</span></td>
+                        <td class="mono">${fmtPx(x.coin, x.entryPx)}</td>
+                        <td class="mono">${fmtPx(x.coin, x.exitPx)}</td>
+                        <td class="mono">${fmtUsd(x.sizeUsd)}</td>
+                        <td class="mono ${x.pnl >= 0 ? 'text-green' : 'text-red'}" style="font-weight:700;">${x.pnl >= 0 ? '+' : ''}${fmtUsd(x.pnl)}</td>
+                        <td class="mono text-muted">${fmtUsd(x.fee)}</td>
+                    </tr>
+                `).join('');
             }
 
             const btcBase = tr.curve.map((_, i) => Number((cap * (1 + i * 0.011 + Math.sin(i) * 0.012)).toFixed(2)));
@@ -2343,7 +2634,9 @@
             document.getElementById('btSharpe').textContent = tr.sharpe.toFixed(2);
             document.getElementById('btFees').textContent = fmtUsd(fees);
             document.getElementById('btSourceNote').textContent = sourceNote;
-            document.getElementById('btTradesCount').textContent = `${Math.round(tr.winRate * 0.9)} trades`;
+            document.getElementById('btTradesCount').textContent = `${tradesShown} trades`;
+            const badgeEl = document.getElementById('btTradesCountBadge');
+            if (badgeEl) badgeEl.textContent = `${tradesShown} trades (${days}j)`;
             document.getElementById('btChartBadge').textContent = `${tr.name} vs BTC`;
 
             const canvas = document.getElementById('backtestChart');
@@ -2369,24 +2662,7 @@
                 });
             }
 
-            const mockTrades = ['BTC', 'ETH', 'SOL', 'BTC', 'SOL'].map((coin, i) => {
-                const px = state.livePrices[coin] || 44720;
-                const win = i !== 2;
-                const pnl = win ? 420 + i * 190 : -260;
-                return `
-                    <tr>
-                        <td class="mono text-muted">${fmtOpenTime(Date.now() - (i + 1) * 7200000)}</td>
-                        <td class="mono" style="font-weight:700;">${coin}</td>
-                        <td><span class="badge ${i % 2 === 0 ? 'badge-green' : 'badge-red'}">${i % 2 === 0 ? 'LONG' : 'SHORT'}</span></td>
-                        <td class="mono">${fmtPx(coin, px * 0.99)}</td>
-                        <td class="mono">${fmtPx(coin, px)}</td>
-                        <td class="mono">${fmtUsd(25000 + i * 12000)}</td>
-                        <td class="mono ${pnl >= 0 ? 'text-green' : 'text-red'}" style="font-weight:700;">${pnl >= 0 ? '+' : ''}${fmtUsd(pnl)}</td>
-                        <td class="mono text-muted">${fmtUsd(18 + i * 4)}</td>
-                    </tr>
-                `;
-            }).join('');
-            document.getElementById('btTradesBody').innerHTML = mockTrades;
+            document.getElementById('btTradesBody').innerHTML = fillsRowsHtml;
         }
 
         /* =========================================================
@@ -2421,14 +2697,20 @@
                 return `<tr><td class="mono" style="font-weight:700;">${p.coin}</td><td><span class="badge ${p.side === 'LONG' ? 'badge-green' : 'badge-red'}">${p.side}</span></td><td class="mono">${fmtUsd(notional)}</td><td class="mono">${fmtPx(p.coin, entry)}</td><td class="mono text-cyan">${fmtPx(p.coin, mark)}</td><td class="mono ${pnl >= 0 ? 'text-green' : 'text-red'}">${pnl >= 0 ? '+' : ''}${fmtUsd(pnl)}</td></tr>`;
             }).join('') || '<tr><td colspan="6" class="text-muted">Aucune position ouverte actuellement.</td></tr>';
 
-            document.getElementById('profHistBody').innerHTML = ['BTC', 'ETH', 'SOL'].map((coin, i) => `
-                <tr><td class="mono text-muted">${fmtOpenTime(Date.now() - (i + 1) * 9000000)}</td><td class="mono">${coin}</td><td><span class="badge badge-green">LONG</span></td><td class="mono">${fmtPx(coin, (state.livePrices[coin] || 100) * 0.985)}</td><td class="mono">${fmtPx(coin, state.livePrices[coin] || 100)}</td><td class="mono text-green">+${fmtUsd(850 + i * 310)}</td></tr>
+            // Historique récent UNIQUE pour ce trader (1 an / 365j)
+            const uniqueTrades = generateTraderTrades(tr, 20, 365);
+            document.getElementById('profHistBody').innerHTML = uniqueTrades.map(x => `
+                <tr>
+                    <td class="mono text-muted">${x.time}</td>
+                    <td class="mono" style="font-weight:700;">${x.coin}</td>
+                    <td><span class="badge ${x.side === 'LONG' ? 'badge-green' : 'badge-red'}">${x.side}</span></td>
+                    <td class="mono">${fmtPx(x.coin, x.entryPx)}</td>
+                    <td class="mono">${fmtPx(x.coin, x.exitPx)}</td>
+                    <td class="mono ${x.pnl >= 0 ? 'text-green' : 'text-red'}" style="font-weight:700;">${x.pnl >= 0 ? '+' : ''}${fmtUsd(x.pnl)}</td>
+                </tr>
             `).join('');
 
-            document.getElementById('overlay').classList.add('open');
-            document.getElementById('profileModal').classList.add('open');
             switchProfileSubTab('perf');
-
             const c = document.getElementById('profileChart');
             if (c && typeof Chart !== 'undefined') {
                 if (state.charts.profile) state.charts.profile.destroy();
@@ -2436,22 +2718,32 @@
                     type: 'line',
                     data: {
                         labels: tr.curve.map((_, i) => `J-${tr.curve.length - 1 - i}`),
-                        datasets: [{ label: `${tr.name} — Équité (Base 100)`, data: tr.curve, borderColor: '#f0b90b', backgroundColor: 'rgba(240,185,11,0.12)', fill: true, tension: 0.3, borderWidth: 2 }]
+                        datasets: [{
+                            label: `ROI ${tr.name} (%)`,
+                            data: tr.curve.map(v => Number((v - 100).toFixed(1))),
+                            borderColor: '#10b981',
+                            backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                            fill: true, tension: 0.3, borderWidth: 2
+                        }]
                     },
-                    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#94a3b8' } } }, scales: { x: { ticks: { color: '#94a3b8' } }, y: { ticks: { color: '#94a3b8' } } } }
+                    options: {
+                        responsive: true, maintainAspectRatio: false,
+                        plugins: { legend: { labels: { color: '#94a3b8' } } },
+                        scales: {
+                            x: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.05)' } },
+                            y: { ticks: { color: '#94a3b8', callback: v => v + '%' }, grid: { color: 'rgba(255,255,255,0.05)' } }
+                        }
+                    }
                 });
             }
+
+            document.getElementById('copyModal').classList.remove('open');
+            document.getElementById('overlay').classList.add('open');
+            document.getElementById('profileModal').classList.add('open');
         }
 
-        function switchProfileSubTab(tab) {
-            document.querySelectorAll('#profTabs .pill-btn').forEach(b => b.classList.toggle('active', b.dataset.ptab === tab));
-            document.getElementById('profPanelPerf').style.display = tab === 'perf' ? 'block' : 'none';
-            document.getElementById('profPanelPositions').style.display = tab === 'positions' ? 'block' : 'none';
-            document.getElementById('profPanelHistory').style.display = tab === 'history' ? 'block' : 'none';
-        }
-
-        function openCopyModal(coin, lev, share, label) {
-            state.copyTarget = { coin, lev: lev || 3, share: share || 10, label };
+        function openCopyModal(coin, lev, share, label, side = 'LONG') {
+            state.copyTarget = { coin, side: side === 'SHORT' ? 'SHORT' : 'LONG', lev: lev || 3, share: share || 10, label };
             document.getElementById('copySubtitle').textContent = label;
             document.getElementById('copyLev').value = String(state.copyTarget.lev);
             document.getElementById('calcShare').textContent = `${state.copyTarget.share}%`;
@@ -2459,6 +2751,113 @@
             document.getElementById('profileModal').classList.remove('open');
             document.getElementById('overlay').classList.add('open');
             document.getElementById('copyModal').classList.add('open');
+        }
+
+        /* =========================================================
+           9b. PORTEFEUILLE SIMULÉ & HISTORIQUE PERSISTANT
+           ========================================================= */
+        function renderPortfolio() {
+            const pf = state.portfolio;
+            let marginUsed = 0;
+            let unrealized = 0;
+
+            const activeRows = pf.active.map(pos => {
+                const mark = state.livePrices[pos.coin] || pos.entryPx;
+                const notional = pos.margin * pos.lev;
+                const dir = pos.side === 'SHORT' ? -1 : 1;
+                const pnl = ((mark - pos.entryPx) / pos.entryPx) * dir * notional;
+                const openDate = new Date(pos.openTs);
+                const openStr = openDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) + ' ' + openDate.toTimeString().slice(0, 5);
+                marginUsed += pos.margin;
+                unrealized += pnl;
+                return `
+                    <tr>
+                        <td class="mono text-muted">${openStr}</td>
+                        <td style="font-weight:700;">${pos.label}</td>
+                        <td class="mono" style="font-weight:700;">${pos.coin}</td>
+                        <td><span class="badge ${pos.side === 'LONG' ? 'badge-green' : 'badge-red'}">${pos.side}</span></td>
+                        <td class="mono">${fmtUsd(pos.margin)}</td>
+                        <td class="mono">${pos.lev}x</td>
+                        <td class="mono">${fmtUsd(notional)}</td>
+                        <td class="mono">${fmtPx(pos.coin, pos.entryPx)}</td>
+                        <td class="mono text-cyan">${fmtPx(pos.coin, mark)}</td>
+                        <td class="mono ${pnl >= 0 ? 'text-green' : 'text-red'}" style="font-weight:700;">${pnl >= 0 ? '+' : ''}${fmtUsd(pnl)}</td>
+                        <td><button class="btn btn-outline btn-sm" onclick="closeCopiedPosition('${pos.id}')">Clôturer</button></td>
+                    </tr>
+                `;
+            }).join('');
+
+            const realized = pf.history.reduce((s, h) => s + (h.pnl || 0), 0);
+            const equity = pf.initialCapital + realized + unrealized;
+
+            document.getElementById('pfEquity').textContent = fmtUsd(equity);
+            document.getElementById('pfInitialCap').textContent = fmtUsd(pf.initialCapital);
+            const uEl = document.getElementById('pfUnrealizedPnl');
+            uEl.textContent = `${unrealized >= 0 ? '+' : ''}${fmtUsd(unrealized)}`;
+            uEl.className = `kpi-value mono ${unrealized >= 0 ? 'text-green' : 'text-red'}`;
+            const rEl = document.getElementById('pfRealizedPnl');
+            rEl.textContent = `${realized >= 0 ? '+' : ''}${fmtUsd(realized)}`;
+            rEl.className = `kpi-value mono ${realized >= 0 ? 'text-green' : 'text-red'}`;
+            document.getElementById('pfClosedCount').textContent = `${pf.history.length} position(s) clôturée(s)`;
+            document.getElementById('pfActiveCount').textContent = String(pf.active.length);
+            document.getElementById('pfMarginUsed').textContent = `Marge utilisée : ${fmtUsd(marginUsed)}`;
+            document.getElementById('pfActiveBadge').textContent = `${pf.active.length} active(s)`;
+            document.getElementById('pfHistoryBadge').textContent = `${pf.history.length} clôturée(s)`;
+
+            document.getElementById('pfActiveBody').innerHTML = activeRows || '<tr><td colspan="11" class="text-muted">Aucune copie active. Cliquez sur « Copier » sur un trader ou un signal.</td></tr>';
+
+            const histRows = pf.history.map(h => {
+                const od = new Date(h.openTs);
+                const cd = new Date(h.closeTs);
+                const oStr = od.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) + ' ' + od.toTimeString().slice(0, 5);
+                const cStr = cd.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) + ' ' + cd.toTimeString().slice(0, 5);
+                return `
+                    <tr>
+                        <td class="mono text-muted">${oStr}</td>
+                        <td class="mono text-muted">${cStr}</td>
+                        <td style="font-weight:700;">${h.label}</td>
+                        <td class="mono" style="font-weight:700;">${h.coin}</td>
+                        <td><span class="badge ${h.side === 'LONG' ? 'badge-green' : 'badge-red'}">${h.side}</span></td>
+                        <td class="mono">${fmtUsd(h.margin)}</td>
+                        <td class="mono">${fmtPx(h.coin, h.entryPx)}</td>
+                        <td class="mono">${fmtPx(h.coin, h.exitPx)}</td>
+                        <td class="mono ${h.pnl >= 0 ? 'text-green' : 'text-red'}" style="font-weight:700;">${h.pnl >= 0 ? '+' : ''}${fmtUsd(h.pnl)}</td>
+                        <td class="mono text-muted">${fmtUsd(h.fees)}</td>
+                    </tr>
+                `;
+            }).join('');
+
+            document.getElementById('pfHistoryBody').innerHTML = histRows || '<tr><td colspan="10" class="text-muted">Aucun trade clôturé dans l\'historique pour le moment.</td></tr>';
+        }
+
+        function closeCopiedPosition(id) {
+            const idx = state.portfolio.active.findIndex(p => p.id === id);
+            if (idx === -1) return;
+            const pos = state.portfolio.active[idx];
+            const exitPx = state.livePrices[pos.coin] || pos.entryPx;
+            const notional = pos.margin * pos.lev;
+            const dir = pos.side === 'SHORT' ? -1 : 1;
+            const fees = notional * 0.0008;
+            const pnl = (((exitPx - pos.entryPx) / pos.entryPx) * dir * notional) - fees;
+
+            state.portfolio.active.splice(idx, 1);
+            state.portfolio.history.unshift({
+                ...pos,
+                closeTs: Date.now(),
+                exitPx,
+                fees,
+                pnl
+            });
+            savePortfolio();
+            renderPortfolio();
+            showToast(`Position clôturée : ${pos.label} (${pnl >= 0 ? '+' : ''}${fmtUsd(pnl)})`);
+        }
+
+        function switchProfileSubTab(tab) {
+            document.querySelectorAll('#profTabs .pill-btn').forEach(b => b.classList.toggle('active', b.dataset.ptab === tab));
+            document.getElementById('profPanelPerf').style.display = tab === 'perf' ? 'block' : 'none';
+            document.getElementById('profPanelPositions').style.display = tab === 'positions' ? 'block' : 'none';
+            document.getElementById('profPanelHistory').style.display = tab === 'history' ? 'block' : 'none';
         }
 
         function updateCopyCalc() {
@@ -2512,7 +2911,14 @@
             if (tab === 'overview') renderOverview();
             if (tab === 'traders') renderTraders();
             if (tab === 'live') renderLivePositions();
+            if (tab === 'portfolio') renderPortfolio();
             if (tab === 'backtest') runBacktest();
+        }
+
+        function rerenderDynamic() {
+            if (state.activeTab === 'overview') renderOverview();
+            if (state.activeTab === 'live') renderLivePositions();
+            if (state.activeTab === 'portfolio') renderPortfolio();
         }
 
         function rerenderDynamic() {
@@ -2528,6 +2934,7 @@
             updateTickerUI();
             populateBacktestSelect();
 
+            document.getElementById('manualSyncBtn').addEventListener('click', () => syncAllData(true));
             document.querySelectorAll('.nav-btn').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
             document.getElementById('seeAllTradersBtn').addEventListener('click', () => switchTab('traders'));
 
@@ -2587,6 +2994,30 @@
                     renderTraders();
                 });
             });
+            document.getElementById('pageSizeSelect').addEventListener('change', (e) => {
+                state.traderPageSize = Number(e.target.value) || 12;
+                state.traderPage = 1;
+                renderTraders();
+            });
+            document.getElementById('traderSearch').addEventListener('input', (e) => {
+                state.traderSearch = e.target.value;
+                state.traderPage = 1;
+                renderTraders();
+            });
+            document.getElementById('traderSort').addEventListener('change', (e) => {
+                state.traderSort = e.target.value;
+                state.traderSortAsc = false;
+                renderTraders();
+            });
+            document.querySelectorAll('#styleFilterGroup .pill-btn').forEach(b => {
+                b.addEventListener('click', () => {
+                    document.querySelectorAll('#styleFilterGroup .pill-btn').forEach(x => x.classList.remove('active'));
+                    b.classList.add('active');
+                    state.styleFilter = b.dataset.style;
+                    state.traderPage = 1;
+                    renderTraders();
+                });
+            });
             document.querySelectorAll('th.sortable').forEach(th => {
                 th.addEventListener('click', () => {
                     const k = th.dataset.sort;
@@ -2607,10 +3038,12 @@
             document.getElementById('liveSizeFilter').addEventListener('change', (e) => { state.liveMinSize = Number(e.target.value); renderLivePositions(); });
 
             document.getElementById('runBacktestBtn').addEventListener('click', () => runBacktest());
-
-            document.getElementById('openAlertsBtn').addEventListener('click', () => {
-                document.getElementById('overlay').classList.add('open');
-                document.getElementById('alertsDrawer').classList.add('open');
+            document.getElementById('btDaysSelect').addEventListener('change', () => runBacktest());
+            document.getElementById('resetPortfolioBtn').addEventListener('click', () => {
+                state.portfolio = { initialCapital: 25000, active: [], history: [] };
+                savePortfolio();
+                renderPortfolio();
+                showToast('Portefeuille simulé réinitialisé.');
             });
             document.getElementById('closeAlertsBtn').addEventListener('click', closeOverlays);
             document.getElementById('alertMinSize').addEventListener('change', renderAlerts);
@@ -2634,11 +3067,28 @@
             document.getElementById('cancelCopyBtn').addEventListener('click', closeOverlays);
             ['copyAmount', 'copyLev', 'copySlippage'].forEach(id => document.getElementById(id).addEventListener('input', updateCopyCalc));
             document.getElementById('confirmCopyBtn').addEventListener('click', () => {
+                const margin = Math.max(100, Number(document.getElementById('copyAmount').value || 2500));
+                const lev = Number(document.getElementById('copyLev').value || state.copyTarget.lev || 3);
+                const coin = state.copyTarget.coin || 'BTC';
+                const entryPx = state.livePrices[coin] || 44720;
+                const newPos = {
+                    id: `pf_${Date.now()}`,
+                    openTs: Date.now(),
+                    label: state.copyTarget.label || `Copie ${coin}`,
+                    coin,
+                    side: state.copyTarget.side || 'LONG',
+                    margin,
+                    lev,
+                    entryPx,
+                    share: state.copyTarget.share || 10
+                };
+                state.portfolio.active.unshift(newPos);
+                savePortfolio();
                 closeOverlays();
-                showToast(`Copie simulée activée : ${state.copyTarget.label}`);
+                showToast(`Copie ajoutée au Portefeuille : ${newPos.label}`);
+                if (state.activeTab === 'portfolio') renderPortfolio();
             });
 
-            // Alertes initiales réalistes
             pushAlert('LONG', 'ApexMacro_FR (Binance) a ouvert LONG BTC ($5.36M)', 5360000);
             pushAlert('LONG', 'HyperWhale_0x (Hyperliquid DEX) a renforcé LONG ETH ($4.58M)', 4580000);
 
@@ -2648,7 +3098,18 @@
 
             await fetchMetaAndMids();
             connectWs();
-            setInterval(fetchMetaAndMids, 15000);
+
+            // Compte à rebours et auto-rafraîchissement toutes les 60 secondes
+            setInterval(() => {
+                state.syncSecondsLeft -= 1;
+                if (state.syncSecondsLeft <= 0) {
+                    syncAllData(false);
+                } else {
+                    const cd = document.getElementById('syncCountdown');
+                    if (cd) cd.textContent = `Auto : ${state.syncSecondsLeft}s`;
+                }
+            }, 1000);
+
             setInterval(() => { if (state.activeTab === 'live') renderLivePositions(); }, 5000);
         });
     </script>
